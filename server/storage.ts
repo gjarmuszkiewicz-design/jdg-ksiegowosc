@@ -35,6 +35,28 @@ export interface IntegrationOrder extends ShopOrderLog {
   publicToken?: string;
 }
 
+/** Wysyłka JPK_V7M przez bramkę MF wraz ze statusem i UPO */
+export interface JpkSubmission {
+  id: string;
+  userId: string;
+  env: "test" | "prod";
+  /** Okres RRRR-MM */
+  period: string;
+  /** 1 — złożenie, 2 — korekta */
+  purpose: 1 | 2;
+  referenceNumber?: string;
+  fileName: string;
+  /** SHA-256 pliku JPK (Base64) — do rozpoznania duplikatów */
+  sha256: string;
+  totals?: { salesVat: number; purchaseVat: number; due: number; carry: number };
+  statusCode?: number;
+  statusText?: string;
+  state: "wysylanie" | "w_toku" | "przyjety" | "odrzucony" | "blad";
+  upo?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** Magazyn danych: użytkownicy, sesje i stan księgowości (jeden dokument JSON na użytkownika) */
 export interface Storage {
   kind: "postgres" | "plik";
@@ -59,6 +81,9 @@ export interface Storage {
   getIntegrationOrderByToken(token: string): Promise<IntegrationOrder | undefined>;
   saveIntegrationOrder(o: IntegrationOrder): Promise<void>;
   listIntegrationOrders(userId: string, limit: number): Promise<IntegrationOrder[]>;
+  saveJpkSubmission(j: JpkSubmission): Promise<void>;
+  listJpkSubmissions(userId: string): Promise<JpkSubmission[]>;
+  getJpkSubmission(id: string): Promise<JpkSubmission | undefined>;
 }
 
 class PostgresStorage implements Storage {
@@ -87,6 +112,10 @@ class PostgresStorage implements Storage {
         public_token text unique, data jsonb not null, created_at timestamptz not null default now(),
         primary key (site_id, order_id));
       create index if not exists integration_orders_user on integration_orders (user_id, created_at desc);
+      create table if not exists jpk_submissions (
+        id text primary key, user_id text not null references users(id) on delete cascade,
+        data jsonb not null, created_at timestamptz not null default now());
+      create index if not exists jpk_submissions_user on jpk_submissions (user_id, created_at desc);
     `);
     await this.pool.query("delete from sessions where expires_at < now()");
   }
@@ -167,6 +196,19 @@ class PostgresStorage implements Storage {
       [o.siteId, o.orderId, o.userId, o.publicToken ?? null, JSON.stringify(o)],
     );
   }
+  async saveJpkSubmission(j: JpkSubmission) {
+    await this.pool.query(
+      `insert into jpk_submissions (id, user_id, data, created_at) values ($1,$2,$3,$4)
+       on conflict (id) do update set data = excluded.data`,
+      [j.id, j.userId, JSON.stringify(j), j.createdAt],
+    );
+  }
+  async listJpkSubmissions(userId: string) {
+    return (await this.pool.query("select data from jpk_submissions where user_id = $1 order by created_at desc limit 200", [userId])).rows.map((r) => r.data as JpkSubmission);
+  }
+  async getJpkSubmission(id: string) {
+    return (await this.pool.query("select data from jpk_submissions where id = $1", [id])).rows[0]?.data as JpkSubmission | undefined;
+  }
   async listIntegrationOrders(userId: string, limit: number) {
     return (await this.pool.query("select data from integration_orders where user_id = $1 order by created_at desc limit $2", [userId, limit])).rows.map((r) => r.data as IntegrationOrder);
   }
@@ -178,6 +220,7 @@ interface FileDb {
   states: Record<string, StoredState>;
   integrations?: Integration[];
   integrationOrders?: IntegrationOrder[];
+  jpkSubmissions?: JpkSubmission[];
 }
 
 /** Zapis w pliku JSON — do pracy lokalnej. Na Railway bez wolumenu dane znikają przy każdym wdrożeniu. */
@@ -253,6 +296,15 @@ class FileStorage implements Storage {
     this.db.integrationOrders = [...this.orders.filter((x) => !(x.siteId === o.siteId && x.orderId === o.orderId)), o];
     await this.flush();
   }
+  private get jpk() { return (this.db.jpkSubmissions ??= []); }
+  async saveJpkSubmission(j: JpkSubmission) {
+    this.db.jpkSubmissions = [...this.jpk.filter((x) => x.id !== j.id), j];
+    await this.flush();
+  }
+  async listJpkSubmissions(userId: string) {
+    return this.jpk.filter((j) => j.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  async getJpkSubmission(id: string) { return this.jpk.find((j) => j.id === id); }
   async listIntegrationOrders(userId: string, limit: number) {
     return this.orders.filter((o) => o.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
   }

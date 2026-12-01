@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, CheckCircle2, Download, FileCode2, Percent, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, CheckCircle2, Download, FileCode2, Percent, Send, Wallet } from "lucide-react";
+import { JpkSendModal, JpkSubmissions } from "@/components/JpkSend";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Button, Card, CardHeader, Hint, Modal, PageHeader, Stat, Tip } from "@/components/ui";
@@ -25,6 +26,8 @@ export default function Vat() {
   const [month, setMonth] = useState(defaultMonth);
   const summary = useYearSummary(year);
   const [jpk, setJpk] = useState<JpkResult | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const mk = `${year}-${String(month).padStart(2, "0")}`;
   const ms = summary[month - 1];
@@ -78,7 +81,7 @@ export default function Vat() {
     { title: "Sprawdź faktury sprzedaży", desc: `${ms.invoicesCount} faktur z datą sprzedaży w tym miesiącu.`, to: "/faktury", done: ms.invoicesCount > 0 },
     { title: "Sprawdź koszty i zakupy", desc: `${ms.costsCount} dokumentów kosztowych. Upewnij się, że dodałeś wszystkie faktury zakupowe.`, to: "/koszty", done: ms.costsCount > 0 },
     { title: "Wygeneruj plik JPK_V7M", desc: "Aplikacja przygotuje ewidencję i deklarację w formacie XML.", done: !!jpk },
-    { title: "Podpisz i wyślij plik", desc: "Użyj e-mikrofirmy lub Klienta JPK — podpis danymi autoryzacyjnymi (kwota przychodu sprzed 2 lat) lub profilem zaufanym.", done: false },
+    { title: "Wyślij plik do urzędu", desc: "Prosto z aplikacji, przez bramkę JPK Ministerstwa Finansów — podpis danymi autoryzującymi (kwota przychodu z PIT sprzed 2 lat). Potwierdzeniem jest UPO.", done: false },
     { title: "Zapłać VAT na mikrorachunek", desc: `Do 25. dnia następnego miesiąca: ${pln(ms.vatDue)}.`, done: ms.vatDue === 0 },
   ];
 
@@ -232,8 +235,11 @@ export default function Vat() {
             <Button variant="secondary" onClick={() => setJpk(null)}>
               Zamknij
             </Button>
-            <Button icon={<Download className="h-4 w-4" />} onClick={() => jpk && downloadFile(`JPK_V7M_${year}_${String(month).padStart(2, "0")}.xml`, jpk.xml)}>
+            <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => jpk && downloadFile(`JPK_V7M_${year}_${String(month).padStart(2, "0")}.xml`, jpk.xml)}>
               Pobierz plik XML
+            </Button>
+            <Button icon={<Send className="h-4 w-4" />} onClick={() => { setJpk(null); setSendOpen(true); }}>
+              Wyślij do urzędu
             </Button>
           </>
         }
@@ -248,14 +254,24 @@ export default function Vat() {
             </div>
             <Tip tone="warning">
               <span className="flex items-start gap-1.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> Przed wysyłką sprawdź plik w walidatorze Ministerstwa Finansów lub w e-mikrofirmie. Struktura JPK_V7M(3)
-                uwzględnia oznaczenia KSeF (NrKSeF / BFK).
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> Przed wysyłką serwer sprawdza plik oficjalnym schematem JPK_V7M(3) Ministerstwa Finansów (obowiązuje od 1 lutego 2026 r.,
+                z oznaczeniami KSeF: NrKSeF / BFK). Sprawdź jeszcze kwoty — po przyjęciu zmiany składa się korektą.
               </span>
             </Tip>
             <pre className="max-h-80 overflow-auto rounded-xl bg-slate-900 p-4 text-xs leading-relaxed text-emerald-200">{jpk.xml}</pre>
           </div>
         )}
       </Modal>
+
+      <JpkSubmissions reloadKey={reloadKey} />
+      <JpkSendModal
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        period={mk}
+        company={company}
+        build={(purpose) => buildJpkV7M(company, invoices, costs, mk, prev?.vatCarry ?? 0, purpose)}
+        onSent={() => setReloadKey((k) => k + 1)}
+      />
     </div>
   );
 }

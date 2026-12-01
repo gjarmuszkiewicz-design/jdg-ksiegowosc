@@ -12,6 +12,7 @@ import { validateFa3 } from "./xmlValidate";
 import { revOf, saveClientState, stripRev } from "./stateStore";
 import { hasSmtp, sendMail } from "./mail";
 import { scanCostHandler } from "./costScan";
+import { JPK_ENV, jpkRouter } from "./jpkRoutes";
 import { integrationsRouter, pluginZip, PLUGIN_VERSION, publicInvoiceRouter, wpRouter } from "./integrations";
 import { KsefClient, simulatePurchases, simulateSend, type KsefEnv } from "./ksef";
 
@@ -84,9 +85,10 @@ app.get("/api/integrations/plugin.zip", async (_req, res, next) => {
 });
 app.use("/api/integrations", integrationsRouter(storage));
 app.post("/api/costs/scan", scanCostHandler);
+app.use("/api/jpk", jpkRouter(storage));
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, version: BUILD_VERSION, storage: storage.kind, ai: hasAi(), smtp: hasSmtp(), ksefMode: KSEF_MODE, ksefEnv: KSEF_ENV, ksefSend: KSEF_SEND, model: MODEL });
+  res.json({ ok: true, version: BUILD_VERSION, storage: storage.kind, ai: hasAi(), smtp: hasSmtp(), ksefMode: KSEF_MODE, ksefEnv: KSEF_ENV, ksefSend: KSEF_SEND, jpkEnv: JPK_ENV, model: MODEL });
 });
 
 // ───────────────────────── Asystent AI ─────────────────────────

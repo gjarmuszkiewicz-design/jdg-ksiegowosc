@@ -25,7 +25,8 @@ export interface JpkResult {
  * Generuje plik JPK_V7M(3) (ewidencja + deklaracja) za wskazany miesiąc.
  * Przed wysyłką plik warto sprawdzić walidatorem MF (struktura zmienia się wraz z KSeF).
  */
-export function buildJpkV7M(company: Company, invoices: Invoice[], costs: Cost[], month: string, carryFromPrev = 0): JpkResult {
+/** `purpose`: 1 — złożenie pliku, 2 — korekta (CelZlozenia) */
+export function buildJpkV7M(company: Company, invoices: Invoice[], costs: Cost[], month: string, carryFromPrev = 0, purpose: 1 | 2 = 1): JpkResult {
   const [year, m] = month.split("-");
   const sales = invoices.filter((i) => isAccounting(i) && monthKey(i.saleDate || i.issueDate) === month);
   const purchases = costs.filter((c) => monthKey(c.vatDate || c.date) === month && costDeductibleVat(c, company) !== 0);
@@ -35,12 +36,14 @@ export function buildJpkV7M(company: Company, invoices: Invoice[], costs: Cost[]
 
   const saleRows = sales.map((inv, idx) => {
     const t = invoiceTotals(inv);
-    const fields = t.rates
+    // schemat wymaga pól K_ w rosnącej kolejności numerów (np. K_17 przed K_19)
+    const fields = [...t.rates]
+      .sort((a, b) => Number(SALE_FIELDS[a.rate][0].slice(2)) - Number(SALE_FIELDS[b.rate][0].slice(2)))
       .map((r) => {
         const [kNet, kVat] = SALE_FIELDS[r.rate];
         add(kNet, r.net);
         if (kVat) add(kVat, r.vat);
-        return tag(kNet, amt(r.net)) + (kVat ? tag(kVat, amt(r.vat)) : "");
+        return tag(`tns:${kNet}`, amt(r.net)) + (kVat ? tag(`tns:${kVat}`, amt(r.vat)) : "");
       })
       .join("");
     const nip = cleanNip(inv.buyer.nip);
@@ -84,7 +87,7 @@ export function buildJpkV7M(company: Company, invoices: Invoice[], costs: Cost[]
     <tns:WariantFormularza>3</tns:WariantFormularza>
     <tns:DataWytworzeniaJPK>${new Date().toISOString().slice(0, 19)}</tns:DataWytworzeniaJPK>
     <tns:NazwaSystemu>Ksiegowosc JDG</tns:NazwaSystemu>
-    <tns:CelZlozenia poz="P_7">1</tns:CelZlozenia>
+    <tns:CelZlozenia poz="P_7">${purpose}</tns:CelZlozenia>
     <tns:KodUrzedu>${esc(company.taxOfficeCode)}</tns:KodUrzedu>
     <tns:Rok>${year}</tns:Rok>
     <tns:Miesiac>${Number(m)}</tns:Miesiac>
