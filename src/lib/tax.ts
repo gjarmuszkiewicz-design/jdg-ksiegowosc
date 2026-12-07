@@ -85,6 +85,23 @@ export function zusSocialForMonth(company: Company, mk: string): number {
   return round2(total);
 }
 
+/** Ile dni miesiąca obowiązywał każdy etap ZUS (do wyjaśnienia kwoty składek społecznych) */
+export function zusStageDays(company: Company, mk: string): { stage: Company["zusStage"]; days: number; of: number }[] {
+  const periods = [...(company.zusPeriods ?? [])].sort((a, b) => a.from.localeCompare(b.from));
+  const [y, m] = mk.split("-").map(Number);
+  const of = new Date(y, m, 0).getDate();
+  if (!periods.length) return [{ stage: company.zusStage, days: of, of }];
+  const out: { stage: Company["zusStage"]; days: number; of: number }[] = [];
+  for (let d = 1; d <= of; d++) {
+    const cur = periods.filter((p) => p.from <= `${mk}-${String(d).padStart(2, "0")}`).at(-1);
+    if (!cur) continue;
+    const last = out.at(-1);
+    if (last?.stage === cur.stage) last.days++;
+    else out.push({ stage: cur.stage, days: 1, of });
+  }
+  return out;
+}
+
 export function ryczaltHealth(revenueYtd: number) {
   return P.health.ryczaltTiers.find((t) => revenueYtd <= t.upTo)!.amount;
 }

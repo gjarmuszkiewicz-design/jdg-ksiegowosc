@@ -2,11 +2,11 @@ import { CalendarClock, HeartPulse, Info, ShieldCheck, Wallet } from "lucide-rea
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, Card, CardHeader, Hint, PageHeader, Stat, Tip } from "@/components/ui";
-import { ZUS_STAGE_LABELS } from "@/lib/config2026";
+import { PARAMS_2026 as P, ZUS_STAGE_LABELS } from "@/lib/config2026";
 import { currentYear, useYearSummary } from "@/lib/hooks";
-import { pln } from "@/lib/money";
-import { MONTHS_PL, zusSocial } from "@/lib/tax";
-import type { ZusStage } from "@/lib/types";
+import { pln, round2 } from "@/lib/money";
+import { MONTHS_PL, zusSocial, zusStageDays } from "@/lib/tax";
+import type { Company, ZusStage } from "@/lib/types";
 import { useStore } from "@/store/useStore";
 import { YearSelect } from "./Vat";
 
@@ -17,6 +17,31 @@ const PARTS: { key: "emerytalna" | "rentowa" | "chorobowa" | "wypadkowa" | "fp";
   { key: "wypadkowa", label: "Wypadkowa (1,67%)", color: "bg-amber-500", hint: "Stawka dla firm zgłaszających do 9 osób do ubezpieczenia wypadkowego." },
   { key: "fp", label: "Fundusz Pracy (2,45%)", color: "bg-rose-500", hint: "Płatny, gdy podstawa wymiaru wynosi co najmniej minimalne wynagrodzenie." },
 ];
+
+/** Skąd kwota składek społecznych: etap ZUS i liczba dni w miesiącu */
+function socialNote(company: Company, mk: string) {
+  const parts = zusStageDays(company, mk);
+  return parts
+    .map((p) => {
+      const label = SHORT_STAGE[p.stage] ?? ZUS_STAGE_LABELS[p.stage] ?? p.stage;
+      return p.days < p.of ? `${label}: ${p.days} z ${p.of} dni` : label;
+    })
+    .join(" + ");
+}
+
+/** Skąd kwota zdrowotnej: dochód z poprzedniego miesiąca × stawka albo minimum */
+function healthNote(company: Company, health: number, base: number, i: number) {
+  if (company.taxForm === "ryczalt") return "ryczałt — stała kwota wg przychodu";
+  const rate = company.taxForm === "skala" ? P.health.skalaRate : P.health.liniowyRate;
+  const prev = i === 0 ? "grudnia" : MONTHS_GEN[i - 1];
+  const pct = `${(rate * 100).toLocaleString("pl-PL")}%`;
+  if (round2(base * rate) >= health) return `${pct} × dochód z ${prev} (${pln(base)})`;
+  return `minimum — ${pct} × dochód z ${prev} (${pln(base)}) = ${pln(round2(base * rate))}`;
+}
+
+const SHORT_STAGE: Record<string, string> = { ulga_na_start: "ulga na start (bez składek)", preferencyjny: "preferencyjny", maly_zus_plus: "Mały ZUS Plus", pelny: "pełny ZUS" };
+
+const MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
 
 export default function Zus() {
   const company = useStore((s) => s.company);
@@ -134,8 +159,14 @@ export default function Zus() {
               {summary.map((m, i) => (
                 <tr key={m.month} className={!m.active ? "text-slate-400" : i === idx ? "bg-brand-50/50" : "hover:bg-slate-50"}>
                   <td className="table-cell capitalize">{MONTHS_PL[i]}</td>
-                  <td className="table-cell text-right">{pln(m.social)}</td>
-                  <td className="table-cell text-right">{pln(m.health)}</td>
+                  <td className="table-cell text-right">
+                    {pln(m.social)}
+                    {m.active && <div className="text-xs font-normal text-slate-400">{socialNote(company, m.month)}</div>}
+                  </td>
+                  <td className="table-cell text-right">
+                    {pln(m.health)}
+                    {m.active && <div className="text-xs font-normal text-slate-400">{healthNote(company, m.health, m.healthBase, i)}</div>}
+                  </td>
                   <td className="table-cell text-right font-semibold">{pln(m.social + m.health)}</td>
                 </tr>
               ))}
